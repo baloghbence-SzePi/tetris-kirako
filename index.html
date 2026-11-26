@@ -1,0 +1,755 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>6×6 Tetris Logikai Kirakó</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    .board-cell {
+      transition: background-color 0.12s ease, transform 0.1s ease;
+    }
+    .fixed-block {
+      background-image: repeating-linear-gradient(
+        45deg,
+        #334155,
+        #334155 6px,
+        #475569 6px,
+        #475569 12px
+      );
+    }
+    @keyframes victoryPop {
+      0%   { transform: scale(0.9); opacity: 0; }
+      70%  { transform: scale(1.03); opacity: 1; }
+      100% { transform: scale(1); opacity: 1; }
+    }
+    .victory-anim {
+      animation: victoryPop 0.35s ease-out forwards;
+    }
+  </style>
+</head>
+<body class="bg-slate-900 text-slate-100 min-h-screen flex flex-col select-none">
+
+  <!-- FEJLÉC -->
+  <header class="bg-slate-800/90 border-b border-slate-700 shadow-md">
+    <div class="max-w-5xl mx-auto px-4 py-3.5 flex flex-wrap justify-between items-center gap-3">
+      <div class="flex items-center gap-2.5">
+        <span class="text-2xl">🧩</span>
+        <div>
+          <h1 class="text-lg md:text-xl font-extrabold tracking-tight text-white">6×6 Tetris Logikai Kirakó</h1>
+          <p class="text-xs text-slate-400">Töltsd ki az összes üres mezőt a színes elemekkel!</p>
+        </div>
+      </div>
+
+      <!-- Élő stopper (csak játék közben látszik) -->
+      <div id="header-timer-box" class="hidden flex items-center gap-4">
+        <div class="text-right">
+          <span class="block text-[10px] uppercase tracking-wider text-slate-400">Játékos</span>
+          <span id="hud-player" class="text-xs md:text-sm font-bold text-amber-300"></span>
+        </div>
+        <div class="bg-slate-950 border border-slate-700 px-3.5 py-1.5 rounded-xl text-center min-w-[105px]">
+          <span class="block text-[10px] uppercase tracking-wider text-slate-400">Idő</span>
+          <span id="hud-timer" class="font-mono text-lg md:text-xl font-black text-emerald-400">00:00.0</span>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="flex-1 max-w-5xl w-full mx-auto px-4 py-6">
+
+    <!-- ===================================================================== -->
+    <!-- 1. KEZDŐKÉPERNYŐ + INTERAKTÍV DEMÓ GYAKORLÓPÁLYA                      -->
+    <!-- ===================================================================== -->
+    <section id="intro-section" class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      
+      <!-- Bal oldal: Szabályok és Név megadása -->
+      <div class="lg:col-span-6 bg-slate-800/90 border border-slate-700 rounded-3xl p-6 md:p-7 shadow-xl">
+        <span class="text-xs font-bold uppercase tracking-widest text-amber-400">1. lépés · Felkészülés</span>
+        <h2 class="text-2xl font-extrabold text-white mt-1 mb-3">Hogyan működik a játék?</h2>
+        
+        <ul class="space-y-2 text-sm text-slate-300 mb-6">
+          <li class="flex items-start gap-2">
+            <span class="text-amber-400 font-bold">▪</span>
+            <span>A <strong>6×6-os pályán</strong> sötétszürke, <strong>fix akadályok</strong> vannak, amelyeket nem lehet elmozdítani.</span>
+          </li>
+          <li class="flex items-start gap-2">
+            <span class="text-amber-400 font-bold">▪</span>
+            <span>Kattints egy színes elemre a tálcán, <strong>forgasd (<kbd class="px-1.5 py-0.5 bg-slate-700 rounded text-xs">R</kbd>)</strong> vagy <strong>tükrözd (<kbd class="px-1.5 py-0.5 bg-slate-700 rounded text-xs">F</kbd>)</strong>, majd kattints a táblára a behelyezéshez.</span>
+          </li>
+          <li class="flex items-start gap-2">
+            <span class="text-amber-400 font-bold">▪</span>
+            <span>Ha egy már lerakott elemet visszavennél, egyszerűen <strong>kattints rá a táblán</strong>!</span>
+          </li>
+          <li class="flex items-start gap-2">
+            <span class="text-amber-400 font-bold">▪</span>
+            <span>Jobb oldalon a <strong>Demó pályán</strong> tét nélkül kipróbálhatod az irányítást, mielőtt elindítod az időmérést.</span>
+          </li>
+        </ul>
+
+        <div class="bg-slate-900/80 border border-slate-700 rounded-2xl p-4 mb-5">
+          <label for="player-name" class="block text-sm font-bold text-slate-200 mb-1.5">
+            Neved (és osztályod): <span class="text-rose-400">*</span>
+          </label>
+          <input type="text" id="player-name" placeholder="Pl. Kovács Bence (10.A)"
+            class="w-full px-4 py-3 rounded-xl bg-slate-800 border border-slate-600 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-amber-400 text-base" />
+          <p id="name-error" class="text-rose-400 text-xs font-bold mt-1.5 hidden">Kérlek, írd be a nevedet a játék indításához!</p>
+        </div>
+
+        <button onclick="startMainGame()"
+          class="w-full py-4 px-6 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-black text-lg shadow-lg shadow-emerald-500/20 transition cursor-pointer">
+          ⏱️ Éles játék indítása (6×6) →
+        </button>
+      </div>
+
+      <!-- Jobb oldal: Interaktív Demó (4x4-es gyakorlópálya) -->
+      <div class="lg:col-span-6 bg-slate-800/90 border border-indigo-500/40 rounded-3xl p-6 md:p-7 shadow-xl">
+        <div class="flex items-center justify-between gap-2 mb-3">
+          <div>
+            <span class="text-xs font-bold uppercase tracking-widest text-indigo-400">Interaktív próba</span>
+            <h3 class="text-lg font-extrabold text-white">Demó pálya (forgatás & behelyezés)</h3>
+          </div>
+          <button onclick="resetDemo()" class="text-xs bg-slate-700 hover:bg-slate-600 text-slate-200 px-3 py-1.5 rounded-lg font-semibold transition">
+            ↺ Demó alaphelyzet
+          </button>
+        </div>
+
+        <p id="demo-status" class="text-xs text-indigo-200 bg-indigo-950/70 border border-indigo-800/70 rounded-xl px-3 py-2 mb-4">
+          Válassz ki lent egy elemet, forgasd el, és illeszd be a 4×4-es táblába!
+        </p>
+
+        <div class="flex flex-col sm:flex-row items-center justify-center gap-6 mb-5">
+          <!-- 4x4 Demó tábla -->
+          <div id="demo-board" class="grid grid-cols-4 gap-1.5 bg-slate-950 p-2.5 rounded-2xl border border-slate-700"></div>
+
+          <!-- Demó vezérlő és elemek -->
+          <div class="flex flex-col items-center gap-3 w-full sm:w-auto">
+            <div class="flex gap-2 w-full justify-center">
+              <button onclick="rotateSelected('demo')" class="flex-1 sm:flex-none px-3 py-2 rounded-xl bg-slate-700 hover:bg-slate-600 text-xs font-bold text-white transition">
+                🔄 Forgatás
+              </button>
+              <button onclick="flipSelected('demo')" class="flex-1 sm:flex-none px-3 py-2 rounded-xl bg-slate-700 hover:bg-slate-600 text-xs font-bold text-white transition">
+                ↔️ Tükrözés
+              </button>
+            </div>
+
+            <div id="demo-tray" class="flex sm:flex-col gap-2.5 justify-center"></div>
+          </div>
+        </div>
+      </div>
+
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- 2. ÉLES 6×6-OS JÁTÉKTÉR                                               -->
+    <!-- ===================================================================== -->
+    <section id="game-section" class="hidden">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+
+        <!-- Bal/Közép: 6x6-os fő játéktábla -->
+        <div class="lg:col-span-6 bg-slate-800/95 border border-slate-700 rounded-3xl p-5 md:p-6 shadow-xl flex flex-col items-center">
+          <div class="w-full flex items-center justify-between mb-4">
+            <span class="text-xs font-bold uppercase tracking-wider text-slate-400">6×6-os játéktábla</span>
+            <span id="remaining-cells-badge" class="text-xs font-bold bg-slate-900 text-amber-300 border border-slate-700 px-3 py-1 rounded-full">
+              Hátralévő üres mezők: 30
+            </span>
+          </div>
+
+          <div id="main-board" class="grid grid-cols-6 gap-1.5 sm:gap-2 bg-slate-950 p-3 rounded-2xl border-2 border-slate-700 shadow-inner"></div>
+
+          <div class="w-full flex flex-wrap items-center justify-between gap-2 mt-4 pt-3 border-t border-slate-700/70 text-xs text-slate-400">
+            <span>💡 Tipp: Kattints egy lerakott elemre a visszavételhez!</span>
+            <button onclick="resetMainBoard()" class="text-rose-400 hover:text-rose-300 font-bold transition">
+              ↺ Tábla kiürítése
+            </button>
+          </div>
+        </div>
+
+        <!-- Jobb oldal: Irányítás és színes elemek tálcája -->
+        <div class="lg:col-span-6 bg-slate-800/95 border border-slate-700 rounded-3xl p-5 md:p-6 shadow-xl">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+            <div>
+              <h2 class="text-lg font-extrabold text-white">Választható elemek</h2>
+              <p class="text-xs text-slate-400">Kattints egy elemre, majd forgasd és helyezd a táblára</p>
+            </div>
+            <div class="flex gap-2">
+              <button onclick="rotateSelected('main')"
+                class="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold shadow-sm transition cursor-pointer">
+                🔄 Forgatás (R)
+              </button>
+              <button onclick="flipSelected('main')"
+                class="px-3.5 py-2 rounded-xl bg-slate-700 hover:bg-slate-600 text-white text-xs font-bold shadow-sm transition cursor-pointer">
+                ↔️ Tükrözés (F)
+              </button>
+            </div>
+          </div>
+
+          <div id="main-tray" class="grid grid-cols-2 sm:grid-cols-3 gap-3"></div>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- 3. GYŐZELMI ÉS EREDMÉNYKÉPERNYŐ                                       -->
+    <!-- ===================================================================== -->
+    <section id="win-section" class="hidden max-w-xl mx-auto">
+      <div class="bg-slate-800 border-2 border-emerald-500/60 rounded-3xl p-7 md:p-9 text-center shadow-2xl victory-anim">
+        <div class="text-5xl mb-3">🏆</div>
+        <span class="text-xs font-bold uppercase tracking-widest text-emerald-400">Sikeres megoldás!</span>
+        <h2 class="text-2xl md:text-3xl font-black text-white mt-1">Gratulálok, <span id="win-name" class="text-amber-300"></span>!</h2>
+        <p class="text-sm text-slate-400 mt-1">Minden színes elemet hibátlanul elhelyeztél a 6×6-os pályán.</p>
+
+        <div class="grid grid-cols-2 gap-3 my-6">
+          <div class="bg-slate-900 border border-slate-700 rounded-2xl p-4">
+            <span class="block text-xs text-slate-400 uppercase font-bold">Megoldási idő</span>
+            <span id="win-time" class="font-mono text-2xl md:text-3xl font-black text-emerald-400 mt-1 block">00:00.0</span>
+          </div>
+          <div class="bg-slate-900 border border-slate-700 rounded-2xl p-4">
+            <span class="block text-xs text-slate-400 uppercase font-bold">Behelyezések</span>
+            <span id="win-moves" class="font-mono text-2xl md:text-3xl font-black text-sky-400 mt-1 block">6</span>
+          </div>
+        </div>
+
+        <div id="sync-banner" class="rounded-xl p-3.5 border text-xs md:text-sm font-medium mb-6 text-left"></div>
+
+        <button onclick="location.reload()"
+          class="w-full py-3.5 px-6 rounded-2xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-base transition cursor-pointer">
+          ↺ Új játék indítása
+        </button>
+      </div>
+    </section>
+
+  </main>
+
+  <script>
+    // =========================================================================
+    // IDE ILLESZD BE A GOOGLE APPS SCRIPT WEBALKALMAZÁS URL-JÉT:
+    const GOOGLE_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxaB4FFfQtaMnJNahISBtgcktEHoqrx-0fApy-wFdr-TGnpZasaTjxHqZS_qg4Pz18A/exec";
+    // =========================================================================
+
+    // Segédfüggvények alakzatok forgatásához és tükrözéséhez
+    function normalizeCoords(coords) {
+      const minR = Math.min(...coords.map(c => c[0]));
+      const minC = Math.min(...coords.map(c => c[1]));
+      return coords
+        .map(([r, c]) => [r - minR, c - minC])
+        .sort((a, b) => (a[0] - b[0]) || (a[1] - b[1]));
+    }
+
+    function rotateCoords90(coords) {
+      return normalizeCoords(coords.map(([r, c]) => [c, -r]));
+    }
+
+    function flipCoordsHorizontal(coords) {
+      return normalizeCoords(coords.map(([r, c]) => [r, -c]));
+    }
+
+    // -------------------------------------------------------------------------
+    // DEMÓ PÁLYA ADATAI (4x4-es tábla, 4 fix akadály + 2 színes elem = 16 mező)
+    // Megoldás:
+    // Fix: (0,0), (0,3), (3,0), (3,3)
+    // P1 (L-elem, 6 mező): (0,1),(0,2),(1,1),(2,1),(3,1),(3,2)
+    // P2 (T/kereszt jellegű 6 mező): (1,0),(1,2),(1,3),(2,0),(2,2),(2,3)
+    // -------------------------------------------------------------------------
+    const DEMO_SIZE = 4;
+    const DEMO_FIXED = [[0, 0], [0, 3], [3, 0], [3, 3]];
+    const DEMO_INITIAL_PIECES = [
+      {
+        id: "d1",
+        name: "Kék elem",
+        color: "#38bdf8",
+        border: "#0284c7",
+        // Kiinduláskor elforgatva adjuk oda, hogy ki lehessen próbálni a forgatást
+        coords: normalizeCoords(rotateCoords90([[0,1],[0,2],[1,1],[2,1],[3,1],[3,2]]))
+      },
+      {
+        id: "d2",
+        name: "Narancs elem",
+        color: "#fb923c",
+        border: "#ea580c",
+        coords: normalizeCoords([[1,0],[1,2],[1,3],[2,0],[2,2],[2,3]])
+      }
+    ];
+
+    // -------------------------------------------------------------------------
+    // ÉLES 6×6-OS PÁLYA ADATAI (36 mező: 6 fix akadály + 6 db 5-elemű pentomino)
+    // Garantált, hézagmentes lefedés:
+    // Fix akadályok (6): (0,2), (1,4), (2,1), (3,5), (4,0), (5,3)
+    // P1 (5): (0,0),(0,1),(1,0),(1,1),(2,0) -> P-pentomino
+    // P2 (5): (0,3),(0,4),(0,5),(1,5),(2,5) -> V-pentomino
+    // P3 (5): (1,2),(1,3),(2,2),(2,3),(2,4) -> P-pentomino
+    // P4 (5): (3,0),(3,1),(3,2),(4,1),(4,2) -> P-pentomino
+    // P5 (5): (4,3),(4,4),(4,5),(3,3),(3,4) -> P-pentomino
+    // P6 (5): (5,0),(5,1),(5,2),(5,4),(5,5) -> helyett összefüggő 5-ösök!
+    // Ellenőrzött, 100%-ig összefüggő 6×6 partíció:
+    // Fix: (0,5), (1,1), (2,4), (3,0), (4,3), (5,2)
+    // 1. (0,0),(0,1),(0,2),(1,0),(2,0) -> V-pentomino (5)
+    // 2. (0,3),(0,4),(1,3),(1,4),(1,5) -> P-pentomino (5)
+    // 3. (1,2),(2,1),(2,2),(2,3),(3,2) -> X-pentomino (5)
+    // 4. (3,1),(4,0),(4,1),(4,2),(5,1) -> X-pentomino (5)
+    // 5. (2,5),(3,3),(3,4),(3,5),(4,4) -> F-pentomino (5)
+    // 6. (4,5),(5,3),(5,4),(5,5) + módosítsuk fixet (5,0)-ra, hogy minden 5-ös legyen!
+    // Nézzük pontosan:
+    // Fix (6 db): (0,5), (1,1), (2,4), (3,0), (4,3), (5,0)
+    // E1 (5): (0,0),(0,1),(0,2),(1,0),(2,0)  [V]
+    // E2 (5): (0,3),(0,4),(1,3),(1,4),(1,5)  [P]
+    // E3 (5): (1,2),(2,1),(2,2),(2,3),(3,2)  [X]
+    // E4 (5): (3,1),(4,0),(4,1),(4,2),(5,1)  [X]
+    // E5 (5): (2,5),(3,3),(3,4),(3,5),(4,4)  [F]
+    // E6 (5): (4,5),(5,2),(5,3),(5,4),(5,5)  [L]
+    // Összesen: 6 + 6*5 = 36 mező, minden elem összefüggő pentomino!
+    // -------------------------------------------------------------------------
+    const MAIN_SIZE = 6;
+    const MAIN_FIXED = [[0, 5], [1, 1], [2, 4], [3, 0], [4, 3], [5, 0]];
+    const MAIN_INITIAL_PIECES = [
+      {
+        id: "m1",
+        name: "1. Sarok-V",
+        color: "#f43f5e",
+        border: "#be123c",
+        coords: rotateCoords90([[0,0],[0,1],[0,2],[1,0],[2,0]])
+      },
+      {
+        id: "m2",
+        name: "2. Kék P",
+        color: "#38bdf8",
+        border: "#0369a1",
+        coords: flipCoordsHorizontal([[0,3],[0,4],[1,3],[1,4],[1,5]])
+      },
+      {
+        id: "m3",
+        name: "3. Smaragd X",
+        color: "#10b981",
+        border: "#047857",
+        coords: normalizeCoords([[1,2],[2,1],[2,2],[2,3],[3,2]])
+      },
+      {
+        id: "m4",
+        name: "4. Arany X",
+        color: "#f59e0b",
+        border: "#b45309",
+        coords: normalizeCoords([[3,1],[4,0],[4,1],[4,2],[5,1]])
+      },
+      {
+        id: "m5",
+        name: "5. Lila F",
+        color: "#a855f7",
+        border: "#7e22ce",
+        coords: rotateCoords90(rotateCoords90([[2,5],[3,3],[3,4],[3,5],[4,4]]))
+      },
+      {
+        id: "m6",
+        name: "6. Türkiz L",
+        color: "#14b8a6",
+        border: "#0f766e",
+        coords: flipCoordsHorizontal(rotateCoords90([[4,5],[5,2],[5,3],[5,4],[5,5]]))
+      }
+    ];
+
+    // Játékállapot objektumok (külön a demóhoz és az éles játékhoz)
+    const state = {
+      demo: {
+        size: DEMO_SIZE,
+        fixed: DEMO_FIXED,
+        pieces: [],
+        placed: {}, // { pieceId: [[r,c], ...] }
+        selectedId: null,
+        hoverCell: null
+      },
+      main: {
+        size: MAIN_SIZE,
+        fixed: MAIN_FIXED,
+        pieces: [],
+        placed: {},
+        selectedId: null,
+        hoverCell: null
+      }
+    };
+
+    let playerName = "";
+    let timerInterval = null;
+    let startTime = 0;
+    let elapsedSeconds = 0;
+    let moveCount = 0;
+    let gameFinished = false;
+
+    function clonePieces(template) {
+      return template.map(p => ({
+        ...p,
+        coords: p.coords.map(c => [...c])
+      }));
+    }
+
+    function initMode(mode) {
+      const st = state[mode];
+      st.pieces = clonePieces(mode === "demo" ? DEMO_INITIAL_PIECES : MAIN_INITIAL_PIECES);
+      st.placed = {};
+      st.selectedId = st.pieces[0].id;
+      st.hoverCell = null;
+      renderMode(mode);
+    }
+
+    function resetDemo() {
+      initMode("demo");
+      const status = document.getElementById("demo-status");
+      status.className = "text-xs text-indigo-200 bg-indigo-950/70 border border-indigo-800/70 rounded-xl px-3 py-2 mb-4";
+      status.textContent = "Válassz ki lent egy elemet, forgasd el, és illeszd be a 4×4-es táblába!";
+    }
+
+    function resetMainBoard() {
+      if (gameFinished) return;
+      state.main.placed = {};
+      state.main.selectedId = state.main.pieces[0].id;
+      renderMode("main");
+    }
+
+    function getSelectedPiece(mode) {
+      const st = state[mode];
+      return st.pieces.find(p => p.id === st.selectedId) || null;
+    }
+
+    function selectPiece(mode, pieceId) {
+      const st = state[mode];
+      // Ha már le van rakva, előbb visszavesszük a tálcára
+      if (st.placed[pieceId]) {
+        delete st.placed[pieceId];
+      }
+      st.selectedId = pieceId;
+      renderMode(mode);
+    }
+
+    function rotateSelected(mode) {
+      const piece = getSelectedPiece(mode);
+      if (!piece) return;
+      piece.coords = rotateCoords90(piece.coords);
+      renderMode(mode);
+    }
+
+    function flipSelected(mode) {
+      const piece = getSelectedPiece(mode);
+      if (!piece) return;
+      piece.coords = flipCoordsHorizontal(piece.coords);
+      renderMode(mode);
+    }
+
+    function isFixedCell(mode, r, c) {
+      return state[mode].fixed.some(([fr, fc]) => fr === r && fc === c);
+    }
+
+    function getPlacedPieceAt(mode, r, c) {
+      const st = state[mode];
+      for (const [pid, cells] of Object.entries(st.placed)) {
+        if (cells.some(([pr, pc]) => pr === r && pc === c)) {
+          return st.pieces.find(p => p.id === pid);
+        }
+      }
+      return null;
+    }
+
+    function canPlaceAt(mode, piece, baseR, baseC) {
+      const st = state[mode];
+      if (!piece) return { valid: false, targetCells: [] };
+
+      const targetCells = piece.coords.map(([dr, dc]) => [baseR + dr, baseC + dc]);
+      for (const [tr, tc] of targetCells) {
+        if (tr < 0 || tr >= st.size || tc < 0 || tc >= st.size) {
+          return { valid: false, targetCells };
+        }
+        if (isFixedCell(mode, tr, tc)) {
+          return { valid: false, targetCells };
+        }
+        if (getPlacedPieceAt(mode, tr, tc)) {
+          return { valid: false, targetCells };
+        }
+      }
+      return { valid: true, targetCells };
+    }
+
+    function handleCellClick(mode, r, c) {
+      if (mode === "main" && gameFinished) return;
+      const st = state[mode];
+
+      // Ha már lerakott elemre kattintott, visszavesszük azt az elemet
+      const existingPiece = getPlacedPieceAt(mode, r, c);
+      if (existingPiece) {
+        delete st.placed[existingPiece.id];
+        st.selectedId = existingPiece.id;
+        renderMode(mode);
+        return;
+      }
+
+      const piece = getSelectedPiece(mode);
+      if (!piece) return;
+
+      const check = canPlaceAt(mode, piece, r, c);
+      if (!check.valid) return;
+
+      st.placed[piece.id] = check.targetCells;
+      if (mode === "main") moveCount++;
+
+      // Következő még le nem rakott elem automatikus kiválasztása
+      const nextUnplaced = st.pieces.find(p => !st.placed[p.id]);
+      st.selectedId = nextUnplaced ? nextUnplaced.id : null;
+      st.hoverCell = null;
+
+      renderMode(mode);
+      checkCompletion(mode);
+    }
+
+    function handleCellHover(mode, r, c) {
+      const st = state[mode];
+      if (!st.hoverCell || st.hoverCell[0] !== r || st.hoverCell[1] !== c) {
+        st.hoverCell = [r, c];
+        updateBoardPreview(mode);
+      }
+    }
+
+    function handleBoardLeave(mode) {
+      state[mode].hoverCell = null;
+      updateBoardPreview(mode);
+    }
+
+    function renderMode(mode) {
+      renderBoard(mode);
+      renderTray(mode);
+      if (mode === "main") {
+        const placedCellsCount = Object.values(state.main.placed).reduce((acc, arr) => acc + arr.length, 0);
+        const totalEmpty = (MAIN_SIZE * MAIN_SIZE) - MAIN_FIXED.length;
+        document.getElementById("remaining-cells-badge").textContent = `Hátralévő üres mezők: ${totalEmpty - placedCellsCount}`;
+      }
+    }
+
+    function renderBoard(mode) {
+      const st = state[mode];
+      const boardEl = document.getElementById(mode === "demo" ? "demo-board" : "main-board");
+      const cellSizeCls = mode === "demo"
+        ? "w-12 h-12 sm:w-14 sm:h-14"
+        : "w-11 h-11 sm:w-14 sm:h-14 md:w-16 md:h-16";
+
+      let html = "";
+      for (let r = 0; r < st.size; r++) {
+        for (let c = 0; c < st.size; c++) {
+          const fixed = isFixedCell(mode, r, c);
+          const placedPiece = getPlacedPieceAt(mode, r, c);
+
+          let styleAttr = "";
+          let extraCls = "bg-slate-900 border border-slate-800 hover:border-slate-600 cursor-pointer";
+          let innerIcon = "";
+
+          if (fixed) {
+            extraCls = "fixed-block border border-slate-600 cursor-not-allowed";
+            innerIcon = `<span class="text-slate-400/70 text-xs font-black">✕</span>`;
+          } else if (placedPiece) {
+            styleAttr = `style="background-color: ${placedPiece.color}; border-color: ${placedPiece.border};"`;
+            extraCls = "border-2 shadow-inner cursor-pointer hover:brightness-110";
+          }
+
+          html += `
+            <div data-r="${r}" data-c="${c}"
+              onclick="handleCellClick('${mode}', ${r}, ${c})"
+              onmouseenter="handleCellHover('${mode}', ${r}, ${c})"
+              class="board-cell ${cellSizeCls} rounded-xl flex items-center justify-center ${extraCls}"
+              ${styleAttr}>
+              ${innerIcon}
+            </div>
+          `;
+        }
+      }
+
+      boardEl.innerHTML = html;
+      boardEl.onmouseleave = () => handleBoardLeave(mode);
+      updateBoardPreview(mode);
+    }
+
+    function updateBoardPreview(mode) {
+      const st = state[mode];
+      const boardEl = document.getElementById(mode === "demo" ? "demo-board" : "main-board");
+      const cells = boardEl.querySelectorAll(".board-cell");
+
+      // Korábbi előnézeti jelölések törlése
+      cells.forEach(el => {
+        el.classList.remove("ring-2", "ring-emerald-400", "ring-rose-500", "bg-emerald-500/30", "bg-rose-500/30");
+      });
+
+      if (!st.hoverCell || !st.selectedId) return;
+      const piece = getSelectedPiece(mode);
+      if (!piece) return;
+
+      const [hr, hc] = st.hoverCell;
+      const { valid, targetCells } = canPlaceAt(mode, piece, hr, hc);
+
+      targetCells.forEach(([tr, tc]) => {
+        if (tr >= 0 && tr < st.size && tc >= 0 && tc < st.size) {
+          const cellEl = boardEl.querySelector(`[data-r="${tr}"][data-c="${tc}"]`);
+          if (cellEl) {
+            if (valid) {
+              cellEl.classList.add("ring-2", "ring-emerald-400", "bg-emerald-500/30");
+            } else {
+              cellEl.classList.add("ring-2", "ring-rose-500", "bg-rose-500/30");
+            }
+          }
+        }
+      });
+    }
+
+    function renderMiniPieceGrid(piece) {
+      const maxR = Math.max(...piece.coords.map(c => c[0])) + 1;
+      const maxC = Math.max(...piece.coords.map(c => c[1])) + 1;
+      const set = new Set(piece.coords.map(([r, c]) => `${r},${c}`));
+
+      let gridHtml = `<div class="inline-grid gap-1" style="grid-template-columns: repeat(${maxC}, minmax(0, 1fr));">`;
+      for (let r = 0; r < maxR; r++) {
+        for (let c = 0; c < maxC; c++) {
+          if (set.has(`${r},${c}`)) {
+            gridHtml += `<span class="w-3.5 h-3.5 sm:w-4 sm:h-4 rounded-[4px] border" style="background-color:${piece.color}; border-color:${piece.border};"></span>`;
+          } else {
+            gridHtml += `<span class="w-3.5 h-3.5 sm:w-4 sm:h-4"></span>`;
+          }
+        }
+      }
+      gridHtml += `</div>`;
+      return gridHtml;
+    }
+
+    function renderTray(mode) {
+      const st = state[mode];
+      const trayEl = document.getElementById(mode === "demo" ? "demo-tray" : "main-tray");
+
+      trayEl.innerHTML = st.pieces.map(piece => {
+        const isPlaced = Boolean(st.placed[piece.id]);
+        const isSelected = st.selectedId === piece.id;
+
+        let cardCls = "bg-slate-900/90 border-slate-700 hover:border-slate-500";
+        if (isSelected) {
+          cardCls = "bg-slate-900 border-amber-400 ring-2 ring-amber-400/40";
+        } else if (isPlaced) {
+          cardCls = "bg-slate-900/40 border-slate-800 opacity-45";
+        }
+
+        return `
+          <button type="button" onclick="selectPiece('${mode}', '${piece.id}')"
+            class="p-3 rounded-2xl border-2 flex flex-col items-center justify-between gap-2 min-h-[104px] transition cursor-pointer ${cardCls}">
+            <div class="flex-1 flex items-center justify-center">
+              ${renderMiniPieceGrid(piece)}
+            </div>
+            <span class="text-[11px] font-bold ${isPlaced ? 'text-emerald-400' : 'text-slate-300'}">
+              ${isPlaced ? '✓ Behelyezve' : piece.name}
+            </span>
+          </button>
+        `;
+      }).join("");
+    }
+
+    function checkCompletion(mode) {
+      const st = state[mode];
+      const allPlaced = st.pieces.every(p => Boolean(st.placed[p.id]));
+      if (!allPlaced) return;
+
+      if (mode === "demo") {
+        const status = document.getElementById("demo-status");
+        status.className = "text-xs font-bold text-emerald-200 bg-emerald-950/80 border border-emerald-600 rounded-xl px-3 py-2 mb-4";
+        status.textContent = "🎉 Szuper! Sikeresen kiraktad a demót. Ha készen állsz, add meg a neved és indítsd az éles játékot!";
+        return;
+      }
+
+      // Éles játék győzelem!
+      gameFinished = true;
+      clearInterval(timerInterval);
+
+      const finalFormatted = formatDuration(elapsedSeconds);
+      const finalSecRounded = Number(elapsedSeconds.toFixed(1));
+
+      document.getElementById("game-section").classList.add("hidden");
+      document.getElementById("header-timer-box").classList.add("hidden");
+      document.getElementById("win-section").classList.remove("hidden");
+
+      document.getElementById("win-name").textContent = playerName;
+      document.getElementById("win-time").textContent = finalFormatted;
+      document.getElementById("win-moves").textContent = moveCount;
+
+      sendScoreToGoogleSheet(playerName, finalFormatted, finalSecRounded, moveCount);
+    }
+
+    function formatDuration(totalSec) {
+      const mins = Math.floor(totalSec / 60);
+      const secs = Math.floor(totalSec % 60);
+      const tenths = Math.floor((totalSec * 10) % 10);
+      return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}.${tenths}`;
+    }
+
+    function startMainGame() {
+      const input = document.getElementById("player-name").value.trim();
+      if (!input) {
+        document.getElementById("name-error").classList.remove("hidden");
+        return;
+      }
+      document.getElementById("name-error").classList.add("hidden");
+      playerName = input;
+
+      document.getElementById("intro-section").classList.add("hidden");
+      document.getElementById("game-section").classList.remove("hidden");
+      document.getElementById("header-timer-box").classList.remove("hidden");
+      document.getElementById("hud-player").textContent = playerName;
+
+      moveCount = 0;
+      gameFinished = false;
+      initMode("main");
+
+      startTime = performance.now();
+      timerInterval = setInterval(() => {
+        elapsedSeconds = (performance.now() - startTime) / 1000;
+        document.getElementById("hud-timer").textContent = formatDuration(elapsedSeconds);
+      }, 100);
+    }
+
+    async function sendScoreToGoogleSheet(name, formattedTime, seconds, moves) {
+      const banner = document.getElementById("sync-banner");
+
+      if (!GOOGLE_SCRIPT_URL) {
+        banner.className = "rounded-xl p-3.5 border text-xs md:text-sm font-medium mb-6 text-left bg-amber-950/60 border-amber-700 text-amber-200";
+        banner.innerHTML = "ℹ️ <strong>Helyi mód:</strong> Nincs megadva Google Táblázat link a kódban, így az eredmény most csak ezen a képernyőn látható.";
+        return;
+      }
+
+      banner.className = "rounded-xl p-3.5 border text-xs md:text-sm font-medium mb-6 text-left bg-sky-950/60 border-sky-700 text-sky-200";
+      banner.innerHTML = "⏳ Megoldási idő rögzítése a Google Táblázatba...";
+
+      try {
+        await fetch(GOOGLE_SCRIPT_URL, {
+          method: "POST",
+          mode: "no-cors",
+          headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: JSON.stringify({
+            name,
+            formattedTime,
+            seconds,
+            moves
+          })
+        });
+
+        banner.className = "rounded-xl p-3.5 border text-xs md:text-sm font-medium mb-6 text-left bg-emerald-950/60 border-emerald-600 text-emerald-200";
+        banner.innerHTML = "✅ <strong>Sikeres mentés!</strong> Az eredményed és az időd bekerült az összesítő táblázatba.";
+      } catch (err) {
+        banner.className = "rounded-xl p-3.5 border text-xs md:text-sm font-medium mb-6 text-left bg-rose-950/60 border-rose-700 text-rose-200";
+        banner.innerHTML = "⚠️ Nem sikerült az online mentés (hálózati hiba).";
+      }
+    }
+
+    // Billentyűparancsok (R = forgatás, F = tükrözés)
+    document.addEventListener("keydown", (e) => {
+      if (document.activeElement.tagName === "INPUT") return;
+      const activeMode = document.getElementById("game-section").classList.contains("hidden") ? "demo" : "main";
+      if (e.key === "r" || e.key === "R") {
+        e.preventDefault();
+        rotateSelected(activeMode);
+      } else if (e.key === "f" || e.key === "F") {
+        e.preventDefault();
+        flipSelected(activeMode);
+      }
+    });
+
+    // Induláskor a demó pálya betöltése
+    initMode("demo");
+  </script>
+</body>
+</html>
