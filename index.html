@@ -74,11 +74,11 @@
           </li>
           <li class="flex items-start gap-2">
             <span class="text-amber-400 font-bold">▪</span>
-            <span>Kattints egy színes elemre a tálcán, <strong>forgasd (<kbd class="px-1.5 py-0.5 bg-slate-700 rounded text-xs">R</kbd>)</strong> vagy <strong>tükrözd (<kbd class="px-1.5 py-0.5 bg-slate-700 rounded text-xs">F</kbd>)</strong>, majd kattints a táblára a behelyezéshez.</span>
+            <span>Kattints egy színes elemre a tálcán, <strong>forgasd (<kbd class="px-1.5 py-0.5 bg-slate-700 rounded text-xs">R</kbd>)</strong> vagy <strong>tükrözd (<kbd class="px-1.5 py-0.5 bg-slate-700 rounded text-xs">F</kbd>)</strong>, majd kattints arra a területre a táblán, ahová az elemet le szeretnéd tenni.</span>
           </li>
           <li class="flex items-start gap-2">
             <span class="text-amber-400 font-bold">▪</span>
-            <span>Ha egy már lerakott elemet visszavennél, egyszerűen <strong>kattints rá a táblán</strong>!</span>
+            <span>Ha egy már lerakott elemet visszavennél, kattints rá a tálcán (vagy a táblán, amikor nincs aktív elem a kezedben)!</span>
           </li>
           <li class="flex items-start gap-2">
             <span class="text-amber-400 font-bold">▪</span>
@@ -114,7 +114,7 @@
         </div>
 
         <p id="demo-status" class="text-xs text-indigo-200 bg-indigo-950/70 border border-indigo-800/70 rounded-xl px-3 py-2 mb-4">
-          Válassz ki lent egy elemet, forgasd el, és illeszd be a 4×4-es táblába!
+          Válassz ki lent egy elemet, forgasd el, és kattints a zölddel jelölt területre a behelyezéshez!
         </p>
 
         <div class="flex flex-col sm:flex-row items-center justify-center gap-6 mb-5">
@@ -157,7 +157,7 @@
           <div id="main-board" class="grid grid-cols-6 gap-1.5 sm:gap-2 bg-slate-950 p-3 rounded-2xl border-2 border-slate-700 shadow-inner"></div>
 
           <div class="w-full flex flex-wrap items-center justify-between gap-2 mt-4 pt-3 border-t border-slate-700/70 text-xs text-slate-400">
-            <span>💡 Tipp: Kattints egy lerakott elemre a visszavételhez!</span>
+            <span>💡 Kattints a tálcán egy lerakott elemre (vagy jobb klikkel a táblán) a kivételhez!</span>
             <button onclick="resetMainBoard()" class="text-rose-400 hover:text-rose-300 font-bold transition">
               ↺ Tábla kiürítése
             </button>
@@ -224,10 +224,9 @@
   <script>
     // =========================================================================
     // IDE ILLESZD BE A GOOGLE APPS SCRIPT WEBALKALMAZÁS URL-JÉT:
-    const GOOGLE_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxaB4FFfQtaMnJNahISBtgcktEHoqrx-0fApy-wFdr-TGnpZasaTjxHqZS_qg4Pz18A/exec";
+    const GOOGLE_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwML_Ke2jlOEAPs21yJqPNgX9zTXBFdRUbgHblhJuKqMSiISW3k9ATkKeWcVELSEuKW/exec";
     // =========================================================================
 
-    // Segédfüggvények alakzatok forgatásához és tükrözéséhez
     function normalizeCoords(coords) {
       const minR = Math.min(...coords.map(c => c[0]));
       const minC = Math.min(...coords.map(c => c[1]));
@@ -244,12 +243,26 @@
       return normalizeCoords(coords.map(([r, c]) => [r, -c]));
     }
 
+    // Az elem valódi, kitöltött középső kockájának megkeresése,
+    // hogy az egérkurzor mindig az elem saját területén legyen, ne egy üres sarokban!
+    function getAnchorOffset(coords) {
+      const avgR = coords.reduce((sum, c) => sum + c[0], 0) / coords.length;
+      const avgC = coords.reduce((sum, c) => sum + c[1], 0) / coords.length;
+
+      let best = coords[0];
+      let bestDist = Infinity;
+      for (const [r, c] of coords) {
+        const dist = (r - avgR) ** 2 + (c - avgC) ** 2;
+        if (dist < bestDist) {
+          bestDist = dist;
+          best = [r, c];
+        }
+      }
+      return best; // [anchorR, anchorC]
+    }
+
     // -------------------------------------------------------------------------
-    // DEMÓ PÁLYA ADATAI (4x4-es tábla, 4 fix akadály + 2 színes elem = 16 mező)
-    // Megoldás:
-    // Fix: (0,0), (0,3), (3,0), (3,3)
-    // P1 (L-elem, 6 mező): (0,1),(0,2),(1,1),(2,1),(3,1),(3,2)
-    // P2 (T/kereszt jellegű 6 mező): (1,0),(1,2),(1,3),(2,0),(2,2),(2,3)
+    // DEMÓ PÁLYA ADATAI (4x4)
     // -------------------------------------------------------------------------
     const DEMO_SIZE = 4;
     const DEMO_FIXED = [[0, 0], [0, 3], [3, 0], [3, 3]];
@@ -259,7 +272,6 @@
         name: "Kék elem",
         color: "#38bdf8",
         border: "#0284c7",
-        // Kiinduláskor elforgatva adjuk oda, hogy ki lehessen próbálni a forgatást
         coords: normalizeCoords(rotateCoords90([[0,1],[0,2],[1,1],[2,1],[3,1],[3,2]]))
       },
       {
@@ -272,32 +284,7 @@
     ];
 
     // -------------------------------------------------------------------------
-    // ÉLES 6×6-OS PÁLYA ADATAI (36 mező: 6 fix akadály + 6 db 5-elemű pentomino)
-    // Garantált, hézagmentes lefedés:
-    // Fix akadályok (6): (0,2), (1,4), (2,1), (3,5), (4,0), (5,3)
-    // P1 (5): (0,0),(0,1),(1,0),(1,1),(2,0) -> P-pentomino
-    // P2 (5): (0,3),(0,4),(0,5),(1,5),(2,5) -> V-pentomino
-    // P3 (5): (1,2),(1,3),(2,2),(2,3),(2,4) -> P-pentomino
-    // P4 (5): (3,0),(3,1),(3,2),(4,1),(4,2) -> P-pentomino
-    // P5 (5): (4,3),(4,4),(4,5),(3,3),(3,4) -> P-pentomino
-    // P6 (5): (5,0),(5,1),(5,2),(5,4),(5,5) -> helyett összefüggő 5-ösök!
-    // Ellenőrzött, 100%-ig összefüggő 6×6 partíció:
-    // Fix: (0,5), (1,1), (2,4), (3,0), (4,3), (5,2)
-    // 1. (0,0),(0,1),(0,2),(1,0),(2,0) -> V-pentomino (5)
-    // 2. (0,3),(0,4),(1,3),(1,4),(1,5) -> P-pentomino (5)
-    // 3. (1,2),(2,1),(2,2),(2,3),(3,2) -> X-pentomino (5)
-    // 4. (3,1),(4,0),(4,1),(4,2),(5,1) -> X-pentomino (5)
-    // 5. (2,5),(3,3),(3,4),(3,5),(4,4) -> F-pentomino (5)
-    // 6. (4,5),(5,3),(5,4),(5,5) + módosítsuk fixet (5,0)-ra, hogy minden 5-ös legyen!
-    // Nézzük pontosan:
-    // Fix (6 db): (0,5), (1,1), (2,4), (3,0), (4,3), (5,0)
-    // E1 (5): (0,0),(0,1),(0,2),(1,0),(2,0)  [V]
-    // E2 (5): (0,3),(0,4),(1,3),(1,4),(1,5)  [P]
-    // E3 (5): (1,2),(2,1),(2,2),(2,3),(3,2)  [X]
-    // E4 (5): (3,1),(4,0),(4,1),(4,2),(5,1)  [X]
-    // E5 (5): (2,5),(3,3),(3,4),(3,5),(4,4)  [F]
-    // E6 (5): (4,5),(5,2),(5,3),(5,4),(5,5)  [L]
-    // Összesen: 6 + 6*5 = 36 mező, minden elem összefüggő pentomino!
+    // ÉLES 6×6-OS PÁLYA ADATAI (6 fix akadály + 6 db 5-elemű pentomino)
     // -------------------------------------------------------------------------
     const MAIN_SIZE = 6;
     const MAIN_FIXED = [[0, 5], [1, 1], [2, 4], [3, 0], [4, 3], [5, 0]];
@@ -346,13 +333,12 @@
       }
     ];
 
-    // Játékállapot objektumok (külön a demóhoz és az éles játékhoz)
     const state = {
       demo: {
         size: DEMO_SIZE,
         fixed: DEMO_FIXED,
         pieces: [],
-        placed: {}, // { pieceId: [[r,c], ...] }
+        placed: {},
         selectedId: null,
         hoverCell: null
       },
@@ -393,7 +379,7 @@
       initMode("demo");
       const status = document.getElementById("demo-status");
       status.className = "text-xs text-indigo-200 bg-indigo-950/70 border border-indigo-800/70 rounded-xl px-3 py-2 mb-4";
-      status.textContent = "Válassz ki lent egy elemet, forgasd el, és illeszd be a 4×4-es táblába!";
+      status.textContent = "Válassz ki lent egy elemet, forgasd el, és kattints a zölddel jelölt területre a behelyezéshez!";
     }
 
     function resetMainBoard() {
@@ -410,7 +396,7 @@
 
     function selectPiece(mode, pieceId) {
       const st = state[mode];
-      // Ha már le van rakva, előbb visszavesszük a tálcára
+      // Ha már le van rakva, visszavesszük a tálcára és kiválasztjuk
       if (st.placed[pieceId]) {
         delete st.placed[pieceId];
       }
@@ -446,9 +432,14 @@
       return null;
     }
 
-    function canPlaceAt(mode, piece, baseR, baseC) {
+    // A kurzor (cursorR, cursorC) az elem középső horgonypontjára illeszkedik
+    function canPlaceAt(mode, piece, cursorR, cursorC) {
       const st = state[mode];
       if (!piece) return { valid: false, targetCells: [] };
+
+      const [anchorR, anchorC] = getAnchorOffset(piece.coords);
+      const baseR = cursorR - anchorR;
+      const baseC = cursorC - anchorC;
 
       const targetCells = piece.coords.map(([dr, dc]) => [baseR + dr, baseC + dc]);
       for (const [tr, tc] of targetCells) {
@@ -468,32 +459,45 @@
     function handleCellClick(mode, r, c) {
       if (mode === "main" && gameFinished) return;
       const st = state[mode];
+      const activePiece = getSelectedPiece(mode);
 
-      // Ha már lerakott elemre kattintott, visszavesszük azt az elemet
+      // 1. Ha van aktív elem a kezünkben, megpróbáljuk lerakni
+      if (activePiece) {
+        const check = canPlaceAt(mode, activePiece, r, c);
+        if (check.valid) {
+          st.placed[activePiece.id] = check.targetCells;
+          if (mode === "main") moveCount++;
+
+          const nextUnplaced = st.pieces.find(p => !st.placed[p.id]);
+          st.selectedId = nextUnplaced ? nextUnplaced.id : null;
+          st.hoverCell = null;
+
+          renderMode(mode);
+          checkCompletion(mode);
+          return;
+        }
+      }
+
+      // 2. Ha nem raktunk le semmit (pl. üres a kezünk, vagy közvetlenül egy meglévő elemre kattintottunk),
+      // visszavesszük a kattintott elemet a tábláról
       const existingPiece = getPlacedPieceAt(mode, r, c);
       if (existingPiece) {
         delete st.placed[existingPiece.id];
         st.selectedId = existingPiece.id;
         renderMode(mode);
-        return;
       }
+    }
 
-      const piece = getSelectedPiece(mode);
-      if (!piece) return;
-
-      const check = canPlaceAt(mode, piece, r, c);
-      if (!check.valid) return;
-
-      st.placed[piece.id] = check.targetCells;
-      if (mode === "main") moveCount++;
-
-      // Következő még le nem rakott elem automatikus kiválasztása
-      const nextUnplaced = st.pieces.find(p => !st.placed[p.id]);
-      st.selectedId = nextUnplaced ? nextUnplaced.id : null;
-      st.hoverCell = null;
-
-      renderMode(mode);
-      checkCompletion(mode);
+    function handleCellRightClick(e, mode, r, c) {
+      e.preventDefault();
+      if (mode === "main" && gameFinished) return;
+      const st = state[mode];
+      const existingPiece = getPlacedPieceAt(mode, r, c);
+      if (existingPiece) {
+        delete st.placed[existingPiece.id];
+        st.selectedId = existingPiece.id;
+        renderMode(mode);
+      }
     }
 
     function handleCellHover(mode, r, c) {
@@ -547,6 +551,7 @@
           html += `
             <div data-r="${r}" data-c="${c}"
               onclick="handleCellClick('${mode}', ${r}, ${c})"
+              oncontextmenu="handleCellRightClick(event, '${mode}', ${r}, ${c})"
               onmouseenter="handleCellHover('${mode}', ${r}, ${c})"
               class="board-cell ${cellSizeCls} rounded-xl flex items-center justify-center ${extraCls}"
               ${styleAttr}>
@@ -566,7 +571,6 @@
       const boardEl = document.getElementById(mode === "demo" ? "demo-board" : "main-board");
       const cells = boardEl.querySelectorAll(".board-cell");
 
-      // Korábbi előnézeti jelölések törlése
       cells.forEach(el => {
         el.classList.remove("ring-2", "ring-emerald-400", "ring-rose-500", "bg-emerald-500/30", "bg-rose-500/30");
       });
@@ -623,7 +627,7 @@
         if (isSelected) {
           cardCls = "bg-slate-900 border-amber-400 ring-2 ring-amber-400/40";
         } else if (isPlaced) {
-          cardCls = "bg-slate-900/40 border-slate-800 opacity-45";
+          cardCls = "bg-slate-900/40 border-slate-800 opacity-50 hover:opacity-80";
         }
 
         return `
@@ -633,7 +637,7 @@
               ${renderMiniPieceGrid(piece)}
             </div>
             <span class="text-[11px] font-bold ${isPlaced ? 'text-emerald-400' : 'text-slate-300'}">
-              ${isPlaced ? '✓ Behelyezve' : piece.name}
+              ${isPlaced ? '✓ Behelyezve (katt = visszavesz)' : piece.name}
             </span>
           </button>
         `;
@@ -652,7 +656,6 @@
         return;
       }
 
-      // Éles játék győzelem!
       gameFinished = true;
       clearInterval(timerInterval);
 
@@ -735,7 +738,6 @@
       }
     }
 
-    // Billentyűparancsok (R = forgatás, F = tükrözés)
     document.addEventListener("keydown", (e) => {
       if (document.activeElement.tagName === "INPUT") return;
       const activeMode = document.getElementById("game-section").classList.contains("hidden") ? "demo" : "main";
@@ -748,7 +750,6 @@
       }
     });
 
-    // Induláskor a demó pálya betöltése
     initMode("demo");
   </script>
 </body>
